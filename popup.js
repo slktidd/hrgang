@@ -62,7 +62,7 @@ function normalizeScore(raw) {
 // ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК
 // ─────────────────────────────────────────────
 function switchTab(tab) {
-  ['main', 'history', 'settings'].forEach(t => {
+  ['main', 'history', 'bulk', 'settings'].forEach(t => {
     document.getElementById('view-' + t).classList.remove('active');
     document.getElementById('tab-' + t).classList.remove('active');
   });

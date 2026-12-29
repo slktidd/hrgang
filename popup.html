@@ -308,11 +308,12 @@
       text-align: center;
       padding: 10px 0 12px;
       font-size: 11px;
-      color: #7a90a8;
+      color: #6B7280;
       border-top: 1px solid #dde8f0;
       margin-top: 8px;
     }
-    .footer a { color: #378add; font-weight: 600; text-decoration: none; }
+    .footer a { color: #6B7280; font-weight: 600; text-decoration: none; }
+    .footer { font-size: 10px; }
     .footer a:hover { text-decoration: underline; }
 
     /* ДЕТАЛИ */
@@ -344,6 +345,20 @@
       padding: 2px;
     }
     .eye-btn:hover { color: #1a3a5c; }
+
+    /* ВЫГРУЗКА */
+    .bulk-hint { font-size: 12px; color: #4a5f75; line-height: 1.5; background: #fff; border: 1px solid #dde8f0; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+    .bulk-label { display: block; font-size: 12px; font-weight: 600; color: #1a3a5c; margin-bottom: 4px; }
+    .bulk-info { font-size: 12px; color: #4a5f75; margin: 6px 0; min-height: 16px; }
+    .bulk-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .bulk-row .btn { flex: 1; }
+    .bulk-progress { height: 6px; background: #e3ebf3; border-radius: 3px; margin-top: 12px; overflow: hidden; }
+    .bulk-bar { height: 100%; width: 0; background: #D4A017; transition: width .3s; }
+    .bulk-stats { font-size: 12px; color: #1a3a5c; margin-top: 6px; line-height: 1.5; }
+    .bulk-stop { font-size: 12px; color: #a32d2d; margin-top: 4px; }
+    .bulk-log { font-family: monospace; font-size: 10.5px; color: #6B7280; background: #F5F5F4; border-radius: 6px; padding: 6px 8px; margin-top: 8px; max-height: 150px; overflow-y: auto; white-space: pre-wrap; }
+    .footer .dev-logo { display: inline-block; width: 14px; height: 14px; line-height: 14px; border-radius: 3px; background: #6B7280; color: #F5F5F4; font-size: 8px; font-weight: 700; vertical-align: middle; margin-right: 4px; }
+    .footer .dev-logo b { color: #D4A017; }
   </style>
 </head>
 <body>
@@ -356,6 +371,7 @@
   <div class="tabs">
     <button class="tab-btn active" id="tab-main" >Главная</button>
     <button class="tab-btn" id="tab-history" >История</button>
+    <button class="tab-btn" id="tab-bulk" >Выгрузка</button>
     <button class="tab-btn" id="tab-settings" >Настройки</button>
   </div>
 </div>
@@ -431,6 +447,28 @@
     </button>
   </div>
 
+  <!-- ВЫГРУЗКА РЕЗЮМЕ В DRIVE -->
+  <div class="view" id="view-bulk">
+    <div class="bulk-hint">Скачивает PDF резюме с контактами по ссылкам из таблицы «HH выгрузка» и кладёт их в закрытую папку Google Drive. Ссылка на файл появляется в столбце «Резюме в Drive». Пауза между резюме 3-5 секунд.</div>
+    <label class="bulk-label" for="bulkWebapp">Ссылка веб-приложения (Apps Script)</label>
+    <input class="inp" id="bulkWebapp" placeholder="https://script.google.com/macros/s/.../exec">
+    <button class="btn btn-outline btn-sm btn-block" id="bulkPingBtn" style="margin-top:6px;">Проверить связь</button>
+    <div class="bulk-info" id="bulkPingInfo"></div>
+    <div class="bulk-row">
+      <button class="btn btn-primary btn-sm" id="bulkStart50Btn">Скачать первые 50</button>
+      <button class="btn btn-outline btn-sm" id="bulkStartAllBtn">Скачать все</button>
+    </div>
+    <div class="bulk-row">
+      <button class="btn btn-outline btn-sm" id="bulkPauseBtn">Пауза</button>
+      <button class="btn btn-outline btn-sm" id="bulkResumeBtn">Продолжить</button>
+      <button class="btn btn-outline btn-sm" id="bulkRetryBtn" title="Ещё раз пройти строки с пометкой ⚠">Повторить пропущенные</button>
+    </div>
+    <div class="bulk-progress"><div class="bulk-bar" id="bulkBar"></div></div>
+    <div class="bulk-stats" id="bulkStats">Выгрузка не запускалась</div>
+    <div class="bulk-stop" id="bulkStop"></div>
+    <div class="bulk-log" id="bulkLog"></div>
+  </div>
+
   <!-- НАСТРОЙКИ -->
   <div class="view" id="view-settings">
     <div class="field">
@@ -483,9 +521,10 @@
 </div>
 
 <div class="footer">
-  Разработано: <a href="https://t.me/iddcoach" target="_blank">iddcoach</a>
+  <a href="https://t.me/iddcoach" target="_blank" class="dev-link"><span class="dev-logo">D<b>i</b></span></a>Разработчик: <a href="https://t.me/iddcoach" target="_blank">Иванов Дмитрий</a>
 </div>
 
 <script src="popup.js"></script>
+<script src="bulk.js"></script>
 </body>
 </html>

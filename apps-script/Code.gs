@@ -1,0 +1,132 @@
+/**
+ * HrGang - приёмник резюме для Google Таблицы «HH выгрузка».
+ * Расширение HrGang присылает сюда PDF резюме, скрипт кладёт файл
+ * в закрытую папку Google Drive и пишет ссылку в столбец «Резюме в Drive».
+ *
+ * Развёртывание: Начать развёртывание → Веб-приложение,
+ * «Выполнять от имени: Я», «У кого есть доступ: Только я».
+ *
+ * Разработчик: Иванов Дмитрий · t.me/iddcoach
+ */
+
+const SHEET_NAME = 'CivAseReport_65267703 (копия)'; // лист со ссылками на резюме
+const LINK_HEADER = 'Резюме в Drive';               // новый столбец справа
+const FOLDER_NAME = 'Резюме HH (закрытое хранилище)';
+const URL_HEADERS = ['ссылка', 'link', 'url'];
+const TITLE_HEADERS = ['название', 'должность', 'название резюме'];
+const STATUS_PREFIX = '⚠ ';
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function sheet_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+  if (!sh) throw new Error('Не найден лист «' + SHEET_NAME + '»');
+  return sh;
+}
+
+function headers_(sh) {
+  const lastCol = Math.max(sh.getLastColumn(), 1);
+  return sh.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim().toLowerCase());
+}
+
+function findCol_(hdr, names) {
+  for (const n of names) {
+    const i = hdr.indexOf(n);
+    if (i >= 0) return i + 1;
+  }
+  return 0;
+}
+
+function linkCol_(sh) {
+  const hdr = headers_(sh);
+  const i = hdr.indexOf(LINK_HEADER.toLowerCase());
+  if (i >= 0) return i + 1;
+  const col = sh.getLastColumn() + 1;
+  sh.getRange(1, col).setValue(LINK_HEADER).setFontWeight('bold');
+  return col;
+}
+
+function folder_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('FOLDER_ID');
+  if (id) {
+    try {
+      const f = DriveApp.getFolderById(id);
+      if (!f.isTrashed()) return f;
+    } catch (e) { /* папку удалили - найдём или создадим заново */ }
+  }
+  const it = DriveApp.getFoldersByName(FOLDER_NAME);
+  const f = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);
+  props.setProperty('FOLDER_ID', f.getId());
+  return f;
+}
+
+function safeName_(s) {
+  return String(s || '').replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+// GET ?action=ping  - проверка связи
+// GET ?action=list[&retry=1] - строки без ссылки (retry=1 - ещё и с пометкой ⚠)
+function doGet(e) {
+  try {
+    const action = (e && e.parameter && e.parameter.action) || 'ping';
+    const sh = sheet_();
+    const hdr = headers_(sh);
+    const urlCol = findCol_(hdr, URL_HEADERS) || 1;
+    const titleCol = findCol_(hdr, TITLE_HEADERS);
+    const lCol = findCol_(hdr, [LINK_HEADER.toLowerCase()]);
+    const last = sh.getLastRow();
+    if (last < 2) return json_({ ok: true, sheet: SHEET_NAME, pending: 0, rows: [] });
+    const urls = sh.getRange(2, urlCol, last - 1, 1).getValues();
+    const titles = titleCol ? sh.getRange(2, titleCol, last - 1, 1).getValues() : null;
+    const links = lCol ? sh.getRange(2, lCol, last - 1, 1).getValues() : null;
+    const retry = e && e.parameter && e.parameter.retry === '1';
+    const rows = [];
+    let total = 0;
+    for (let i = 0; i < urls.length; i++) {
+      const url = String(urls[i][0]).trim();
+      if (!/\/resume\/[0-9a-f]{20,}/i.test(url)) continue;
+      total++;
+      const cur = links ? String(links[i][0]).trim() : '';
+      if (cur && !(retry && cur.indexOf(STATUS_PREFIX) === 0)) continue;
+      rows.push({ row: i + 2, url: url, title: titles ? String(titles[i][0]).trim() : '' });
+    }
+    if (action === 'list') return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length, rows: rows });
+    return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length });
+  } catch (err) {
+    return json_({ ok: false, error: String(err && err.message || err) });
+  }
+}
+
+// POST {row, id, name, title, pdf(base64)} - сохранить файл и вписать ссылку
+// POST {row, link} - вписать готовую ссылку (дубликат резюме)
+// POST {row, status} - вписать пометку (нет контактов, ошибка)
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    const data = JSON.parse(e.postData.contents);
+    const row = parseInt(data.row, 10);
+    if (!(row >= 2)) throw new Error('Неверный номер строки');
+    let link = '';
+    if (data.pdf) {
+      const fname = [safeName_(data.name) || 'Без имени', safeName_(data.title), String(data.id || '').slice(0, 10)]
+        .filter(Boolean).join(' - ') + '.pdf';
+      const blob = Utilities.newBlob(Utilities.base64Decode(data.pdf), 'application/pdf', fname);
+      link = folder_().createFile(blob).getUrl();
+    } else if (data.link) {
+      link = String(data.link);
+    }
+    lock.waitLock(20000);
+    const sh = sheet_();
+    const col = linkCol_(sh);
+    const value = link || (STATUS_PREFIX + safeName_(data.status || 'ошибка'));
+    sh.getRange(row, col).setValue(value);
+    return json_({ ok: true, row: row, link: link });
+  } catch (err) {
+    return json_({ ok: false, error: String(err && err.message || err) });
+  } finally {
+    try { lock.releaseLock(); } catch (e2) { /* нет блокировки */ }
+  }
+}

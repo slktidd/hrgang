@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "HrGang — Оценка кандидатов",
-  "version": "1.0",
-  "description": "Оценка резюме на hh.kz с помощью Gemini AI",
+  "version": "1.1",
+  "description": "Оценка резюме на hh.kz с помощью Gemini AI и выгрузка резюме в Google Drive",
   "permissions": [
     "storage",
     "activeTab",
     "scripting",
     "tabs",
-    "clipboardWrite"
+    "clipboardWrite",
+    "alarms"
   ],
   "host_permissions": [
     "*://*.hh.ru/*",
@@ -20,7 +21,9 @@
     "*://*.hh.by/*",
     "*://hh.by/*",
     "*://*.rabota.by/*",
-    "*://rabota.by/*"
+    "*://rabota.by/*",
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*"
   ],
   "action": {
     "default_popup": "popup.html",
