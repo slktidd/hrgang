@@ -46,6 +46,15 @@ async function callWebApp(url, payload) {
 }
 
 class StopError extends Error {}
+class LimitError extends Error {}
+
+// hh сбрасывает дневной лимит просмотров резюме в 2:00 по Астане (UTC+5); продолжаем в 2:05
+function nextLimitReset() {
+  const now = new Date();
+  const t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 21, 5, 0));
+  if (t.getTime() <= now.getTime()) t.setUTCDate(t.getUTCDate() + 1);
+  return t.getTime();
+}
 
 async function fetchResume(id) {
   const r = await fetch(`${HH_HOST}/resume/${id}`, { credentials: 'include' });
@@ -57,6 +66,8 @@ async function fetchResume(id) {
   if (r.status === 403) throw new Error('hh вернул 403 (доступ к резюме закрыт)');
   if (!r.ok) throw new Error(`hh ответил ${r.status}`);
   const html = (await r.text()).replace(/&#34;|&quot;/g, '"').replace(/\\u002F/g, '/');
+  if (/лимит числа просмотров|лимит исчерпан/i.test(html)) throw new LimitError('Дневной лимит hh: 500 резюме');
+  if (/скрыл или удалил/i.test(html)) return { unavailable: 'резюме скрыто или удалено' };
   const nm = html.match(/resume_converter\/([^"?\\]+?)\.(pdf|rtf|doc|txt)/);
   if (!nm) return { unavailable: 'резюме недоступно (нет кнопки скачивания)' };
   let name = nm[1];
@@ -127,6 +138,17 @@ async function runLoop() {
         log(s, `строка ${item.row}: ${labels[kind] || kind}`);
         s.idx++;
       } catch (e) {
+        if (e instanceof LimitError) {
+          const cur = await getState();
+          if (!cur || cur.startedAt !== s.startedAt) { restart = true; break; }
+          s.running = false;
+          s.waitUntil = nextLimitReset();
+          const at = new Date(s.waitUntil).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+          s.stopReason = `Дневной лимит hh (500 резюме) исчерпан. Продолжу сам ${at}, Chrome должен быть открыт`;
+          log(s, `лимит hh на строке ${item.row}, жду до ${at}`);
+          await saveState(s);
+          break;
+        }
         if (e instanceof StopError) {
           const cur = await getState();
           if (!cur || cur.startedAt !== s.startedAt) { restart = true; break; }
@@ -181,7 +203,7 @@ async function startBulk({ webappUrl, limit, retry }) {
     running: queue.length > 0, webappUrl, queue, idx: 0,
     total: list.total, pendingAtStart: list.pending,
     done: 0, noContacts: 0, unavailable: 0, errors: 0,
-    cache: prev.cache || {}, log: prev.log || [], stopReason: '', startedAt: Date.now(),
+    cache: prev.cache || {}, log: prev.log || [], stopReason: '', waitUntil: 0, startedAt: Date.now(),
     order: list.order || ''
   };
   log(s, queue.length ? `старт: ${queue.length} резюме${list.order ? ', сначала свежие' : ''}` : 'нечего скачивать - у всех строк уже есть ссылка');
@@ -198,12 +220,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'bulk-start') return startBulk(msg);
     if (msg.type === 'bulk-pause') {
       const s = await getState();
-      if (s) { s.running = false; s.stopReason = 'пауза'; log(s, 'пауза'); await saveState(s); }
+      if (s) { s.running = false; s.waitUntil = 0; s.stopReason = 'пауза'; log(s, 'пауза'); await saveState(s); }
       return { ok: true };
     }
     if (msg.type === 'bulk-resume') {
       const s = await getState();
-      if (s && s.idx < s.queue.length) { s.running = true; s.stopReason = ''; log(s, 'продолжение'); await saveState(s); runLoop(); }
+      if (s && s.idx < s.queue.length) { s.running = true; s.waitUntil = 0; s.stopReason = ''; log(s, 'продолжение'); await saveState(s); runLoop(); }
       return { ok: true };
     }
     return null;
@@ -216,5 +238,12 @@ chrome.alarms.create('hrgang-bulk-keepalive', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name !== 'hrgang-bulk-keepalive') return;
   const s = await getState();
+  if (s && !s.running && s.waitUntil && Date.now() >= s.waitUntil && s.idx < s.queue.length) {
+    s.running = true;
+    s.waitUntil = 0;
+    s.stopReason = '';
+    log(s, 'лимит hh обновился, продолжаю');
+    await saveState(s);
+  }
   if (s && s.running && !loopActive) runLoop();
 });

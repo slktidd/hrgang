@@ -24,7 +24,7 @@
     const n = s.queue ? s.queue.length : 0;
     const pct = n ? Math.round((s.idx / n) * 100) : 0;
     $('bulkBar').style.width = pct + '%';
-    const state = s.running ? 'идёт' : (s.idx >= n ? 'завершено' : 'на паузе');
+    const state = s.running ? 'идёт' : (s.idx >= n ? 'завершено' : (s.waitUntil ? 'ждёт лимита hh' : 'на паузе'));
     $('bulkStats').textContent =
       `${state}: ${s.idx} из ${n} (${pct}%) · сохранено ${s.done} · без контактов ${s.noContacts} · недоступно ${s.unavailable} · ошибок ${s.errors}`;
     $('bulkStop').textContent = !s.running && s.stopReason && s.stopReason !== 'пауза' ? s.stopReason : '';

@@ -102,7 +102,9 @@ function doGet(e) {
       if (!/\/resume\/[0-9a-f]{20,}/i.test(url)) continue;
       total++;
       const cur = links ? String(links[i][0]).trim() : '';
-      if (cur && !(retry && cur.indexOf(STATUS_PREFIX) === 0)) continue;
+      // Пометка «нет кнопки скачивания» могла быть из-за дневного лимита hh - такие строки берём повторно
+      const legacy = cur.indexOf('нет кнопки скачивания') >= 0;
+      if (cur && !legacy && !(retry && cur.indexOf(STATUS_PREFIX) === 0)) continue;
       rows.push({ row: i + 2, url: url, title: titles ? String(titles[i][0]).trim() : '', t: dates ? dateMs_(dates[i][0]) : 0 });
     }
     // Сначала самые свежие по дате, при равной дате - по порядку строк
