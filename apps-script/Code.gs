@@ -14,6 +14,7 @@ const LINK_HEADER = 'Резюме в Drive';               // новый сто�
 const FOLDER_NAME = 'Резюме HH (закрытое хранилище)';
 const URL_HEADERS = ['ссылка', 'link', 'url'];
 const TITLE_HEADERS = ['название', 'должность', 'название резюме'];
+const DATE_HEADERS = ['дата', 'дата просмотра', 'дата обновления резюме'];
 const STATUS_PREFIX = '⚠ ';
 
 function json_(obj) {
@@ -63,6 +64,15 @@ function folder_() {
   return f;
 }
 
+// Дата из ячейки: объект Date или строка «31.07.2026 14:28:22» -> миллисекунды (0, если не распознана)
+function dateMs_(v) {
+  if (v instanceof Date) return v.getTime();
+  const m = String(v).match(/(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)).getTime();
+  const t = Date.parse(String(v));
+  return isNaN(t) ? 0 : t;
+}
+
 function safeName_(s) {
   return String(s || '').replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 }
@@ -76,12 +86,14 @@ function doGet(e) {
     const hdr = headers_(sh);
     const urlCol = findCol_(hdr, URL_HEADERS) || 1;
     const titleCol = findCol_(hdr, TITLE_HEADERS);
+    const dateCol = findCol_(hdr, DATE_HEADERS);
     const lCol = findCol_(hdr, [LINK_HEADER.toLowerCase()]);
     const last = sh.getLastRow();
     if (last < 2) return json_({ ok: true, sheet: SHEET_NAME, pending: 0, rows: [] });
     const urls = sh.getRange(2, urlCol, last - 1, 1).getValues();
     const titles = titleCol ? sh.getRange(2, titleCol, last - 1, 1).getValues() : null;
     const links = lCol ? sh.getRange(2, lCol, last - 1, 1).getValues() : null;
+    const dates = dateCol ? sh.getRange(2, dateCol, last - 1, 1).getValues() : null;
     const retry = e && e.parameter && e.parameter.retry === '1';
     const rows = [];
     let total = 0;
@@ -91,9 +103,11 @@ function doGet(e) {
       total++;
       const cur = links ? String(links[i][0]).trim() : '';
       if (cur && !(retry && cur.indexOf(STATUS_PREFIX) === 0)) continue;
-      rows.push({ row: i + 2, url: url, title: titles ? String(titles[i][0]).trim() : '' });
+      rows.push({ row: i + 2, url: url, title: titles ? String(titles[i][0]).trim() : '', t: dates ? dateMs_(dates[i][0]) : 0 });
     }
-    if (action === 'list') return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length, rows: rows });
+    // Сначала самые свежие по дате, при равной дате - по порядку строк
+    if (dates) rows.sort((a, b) => (b.t - a.t) || (a.row - b.row));
+    if (action === 'list') return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length, order: dates ? 'newest' : '', rows: rows });
     return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });

@@ -114,6 +114,7 @@ async function processItem(s, item) {
 async function runLoop() {
   if (loopActive) return;
   loopActive = true;
+  let restart = false;
   try {
     let s = await getState();
     let errorsInRow = 0;
@@ -127,6 +128,8 @@ async function runLoop() {
         s.idx++;
       } catch (e) {
         if (e instanceof StopError) {
+          const cur = await getState();
+          if (!cur || cur.startedAt !== s.startedAt) { restart = true; break; }
           s.running = false;
           s.stopReason = e.message;
           log(s, `стоп на строке ${item.row}: ${e.message}`);
@@ -137,6 +140,8 @@ async function runLoop() {
         s.errors++;
         log(s, `строка ${item.row}: ошибка - ${e.message}`);
         if (errorsInRow >= MAX_ERRORS_IN_ROW) {
+          const cur = await getState();
+          if (!cur || cur.startedAt !== s.startedAt) { restart = true; break; }
           s.running = false;
           s.stopReason = `${MAX_ERRORS_IN_ROW} ошибки подряд, выгрузка на паузе: ${e.message}`;
           await saveState(s);
@@ -149,16 +154,22 @@ async function runLoop() {
         s.finishedAt = Date.now();
         log(s, 'готово');
       }
+      // Пока обрабатывали резюме, пользователь мог нажать «Пауза» или запустить новую выгрузку
+      const cur = await getState();
+      if (!cur || cur.startedAt !== s.startedAt) { restart = true; break; }
+      if (!cur.running && s.running) { s.running = false; s.stopReason = cur.stopReason || 'пауза'; s.log = cur.log; }
       await saveState(s);
       if (!s.running) break;
       await sleep(PAUSE_MIN + Math.random() * (PAUSE_MAX - PAUSE_MIN));
-      const fresh = await getState(); // пользователь мог нажать «Пауза»
-      if (!fresh || !fresh.running) break;
+      const fresh = await getState();
+      if (!fresh || fresh.startedAt !== s.startedAt) { restart = true; break; }
+      if (!fresh.running) break;
       s = fresh;
     }
   } finally {
     loopActive = false;
   }
+  if (restart) runLoop(); // запущена новая выгрузка - продолжаем уже её
 }
 
 async function startBulk({ webappUrl, limit, retry }) {
@@ -170,9 +181,10 @@ async function startBulk({ webappUrl, limit, retry }) {
     running: queue.length > 0, webappUrl, queue, idx: 0,
     total: list.total, pendingAtStart: list.pending,
     done: 0, noContacts: 0, unavailable: 0, errors: 0,
-    cache: prev.cache || {}, log: prev.log || [], stopReason: '', startedAt: Date.now()
+    cache: prev.cache || {}, log: prev.log || [], stopReason: '', startedAt: Date.now(),
+    order: list.order || ''
   };
-  log(s, queue.length ? `старт: ${queue.length} резюме` : 'нечего скачивать - у всех строк уже есть ссылка');
+  log(s, queue.length ? `старт: ${queue.length} резюме${list.order ? ', сначала свежие' : ''}` : 'нечего скачивать - у всех строк уже есть ссылка');
   await saveState(s);
   runLoop();
   return { queued: queue.length, pending: list.pending, total: list.total };

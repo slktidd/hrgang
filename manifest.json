@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "HrGang — Оценка кандидатов",
-  "version": "1.1",
+  "version": "1.2",
   "description": "Оценка резюме на hh.kz с помощью Gemini AI и выгрузка резюме в Google Drive",
   "permissions": [
     "storage",
