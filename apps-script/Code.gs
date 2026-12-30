@@ -16,6 +16,12 @@ const URL_HEADERS = ['ссылка', 'link', 'url'];
 const TITLE_HEADERS = ['название', 'должность', 'название резюме'];
 const DATE_HEADERS = ['дата', 'дата просмотра', 'дата обновления резюме'];
 const STATUS_PREFIX = '⚠ ';
+// Не ключевые позиции: по умолчанию не качаем (лимит hh 500 резюме в день). ?all=1 - качать и их
+function isMinor_(title) {
+  const t = String(title || '').toLowerCase();
+  if (/телемаркет/.test(t) || /начинающ/.test(t)) return true;
+  return /(оператор|специалист)[^,;/]*(call|колл|кол-центр|кол центр|контакт)/.test(t);
+}
 
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
@@ -95,6 +101,8 @@ function doGet(e) {
     const links = lCol ? sh.getRange(2, lCol, last - 1, 1).getValues() : null;
     const dates = dateCol ? sh.getRange(2, dateCol, last - 1, 1).getValues() : null;
     const retry = e && e.parameter && e.parameter.retry === '1';
+    const all = e && e.parameter && e.parameter.all === '1';
+    let minor = 0;
     const rows = [];
     let total = 0;
     for (let i = 0; i < urls.length; i++) {
@@ -105,12 +113,13 @@ function doGet(e) {
       // Пометка «нет кнопки скачивания» могла быть из-за дневного лимита hh - такие строки берём повторно
       const legacy = cur.indexOf('нет кнопки скачивания') >= 0;
       if (cur && !legacy && !(retry && cur.indexOf(STATUS_PREFIX) === 0)) continue;
+      if (!all && titles && isMinor_(titles[i][0])) { minor++; continue; }
       rows.push({ row: i + 2, url: url, title: titles ? String(titles[i][0]).trim() : '', t: dates ? dateMs_(dates[i][0]) : 0 });
     }
     // Сначала самые свежие по дате, при равной дате - по порядку строк
     if (dates) rows.sort((a, b) => (b.t - a.t) || (a.row - b.row));
-    if (action === 'list') return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length, order: dates ? 'newest' : '', rows: rows });
-    return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length });
+    if (action === 'list') return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length, skippedMinor: minor, order: dates ? 'newest' : '', rows: rows });
+    return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length, skippedMinor: minor });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });
   }
