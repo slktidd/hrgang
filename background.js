@@ -68,7 +68,8 @@ async function fetchResume(id) {
   const html = (await r.text()).replace(/&#34;|&quot;/g, '"').replace(/\\u002F/g, '/');
   // Текст про лимит может лежать в переводах страницы, поэтому лимит - только если резюме не отдали
   if (!/resume_converter/.test(html) && /лимит числа просмотров|лимит исчерпан/i.test(html)) throw new LimitError('Дневной лимит hh: 500 резюме');
-  if (/скрыл или удалил/i.test(html)) return { unavailable: 'резюме скрыто или удалено' };
+  // Эти тексты лежат в переводах любой страницы резюме, поэтому смотрим на них только если кнопки скачивания нет
+  if (!/resume_converter/.test(html) && /скрыл или удалил/i.test(html)) return { unavailable: 'резюме скрыто или удалено' };
   if (/не робот|подтвердите, что вы|captcha-image|smart-?captcha|g-recaptcha|data-qa="[^"]*captcha/i.test(html) && !/resume_converter/.test(html)) {
     throw new StopError('hh показал капчу: откройте hh.kz в этом профиле, пройдите проверку и нажмите «Продолжить»');
   }
