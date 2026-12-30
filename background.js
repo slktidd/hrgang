@@ -68,8 +68,11 @@ async function fetchResume(id) {
   const html = (await r.text()).replace(/&#34;|&quot;/g, '"').replace(/\\u002F/g, '/');
   if (/лимит числа просмотров|лимит исчерпан/i.test(html)) throw new LimitError('Дневной лимит hh: 500 резюме');
   if (/скрыл или удалил/i.test(html)) return { unavailable: 'резюме скрыто или удалено' };
+  if (/не робот|подтвердите, что вы|captcha-image|smart-?captcha|g-recaptcha|data-qa="[^"]*captcha/i.test(html) && !/resume_converter/.test(html)) {
+    throw new StopError('hh показал капчу: откройте hh.kz в этом профиле, пройдите проверку и нажмите «Продолжить»');
+  }
   const nm = html.match(/resume_converter\/([^"?\\]+?)\.(pdf|rtf|doc|txt)/);
-  if (!nm) return { unavailable: 'резюме недоступно (нет кнопки скачивания)' };
+  if (!nm) return { unavailable: 'резюме недоступно (нет кнопки скачивания)', nobutton: true };
   let name = nm[1];
   try { name = decodeURIComponent(name); } catch (e) { /* оставляем как есть */ }
   const hasPhone = /\+7[\s(]*\d{3}[)\s]*\d{3}[\s-]*\d{2}[\s-]*\d{2}/.test(html)
@@ -127,6 +130,7 @@ async function processItem(s, item) {
     return 'dup';
   }
   const info = await fetchResume(id);
+  s.lastUnavailableReason = info.unavailable ? (info.nobutton ? 'nobutton' : 'other') : '';
   if (info.unavailable) {
     await callWebApp(s.webappUrl, { row: item.row, status: info.unavailable });
     s.unavailable++;
@@ -160,6 +164,17 @@ async function runLoop() {
         const kind = await processItem(s, item);
         errorsInRow = 0;
         const labels = { ok: 'сохранено', dup: 'дубликат, ссылка проставлена', nocontacts: 'нет контактов', unavailable: 'недоступно', bad: 'неверная ссылка' };
+        // Несколько «нет кнопки скачивания» подряд - почти всегда капча или ограничение hh, а не сами резюме
+        s.noButtonRow = kind === 'unavailable' && s.lastUnavailableReason === 'nobutton' ? (s.noButtonRow || 0) + 1 : 0;
+        if (s.noButtonRow >= 3) {
+          s.idx++;
+          s.running = false;
+          s.noButtonRow = 0;
+          s.stopReason = 'Три резюме подряд без кнопки скачивания - похоже на капчу hh. Откройте hh.kz в этом профиле, пройдите проверку и нажмите «Продолжить»';
+          log(s, `стоп на строке ${item.row}: ${s.stopReason}`);
+          await saveState(s);
+          break;
+        }
         if (kind === 'taken') {
           s.idx++; // строку уже взяла другая копия или она готова - сразу к следующей, без паузы
           const cur = await getState();
