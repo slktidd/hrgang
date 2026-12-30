@@ -66,7 +66,8 @@ async function fetchResume(id) {
   if (r.status === 403) throw new Error('hh вернул 403 (доступ к резюме закрыт)');
   if (!r.ok) throw new Error(`hh ответил ${r.status}`);
   const html = (await r.text()).replace(/&#34;|&quot;/g, '"').replace(/\\u002F/g, '/');
-  if (/лимит числа просмотров|лимит исчерпан/i.test(html)) throw new LimitError('Дневной лимит hh: 500 резюме');
+  // Текст про лимит может лежать в переводах страницы, поэтому лимит - только если резюме не отдали
+  if (!/resume_converter/.test(html) && /лимит числа просмотров|лимит исчерпан/i.test(html)) throw new LimitError('Дневной лимит hh: 500 резюме');
   if (/скрыл или удалил/i.test(html)) return { unavailable: 'резюме скрыто или удалено' };
   if (/не робот|подтвердите, что вы|captcha-image|smart-?captcha|g-recaptcha|data-qa="[^"]*captcha/i.test(html) && !/resume_converter/.test(html)) {
     throw new StopError('hh показал капчу: откройте hh.kz в этом профиле, пройдите проверку и нажмите «Продолжить»');
