@@ -16,11 +16,13 @@ const URL_HEADERS = ['ссылка', 'link', 'url'];
 const TITLE_HEADERS = ['название', 'должность', 'название резюме'];
 const DATE_HEADERS = ['дата', 'дата просмотра', 'дата обновления резюме'];
 const STATUS_PREFIX = '⚠ ';
-// Не ключевые позиции: по умолчанию не качаем (лимит hh 500 резюме в день). ?all=1 - качать и их
-function isMinor_(title) {
+// Приоритет: ТМ (телемаркетологи, операторы колл-центра), МОП, РОП - первыми; остальные в конце очереди
+function isPriority_(title) {
   const t = String(title || '').toLowerCase();
-  if (/телемаркет/.test(t) || /начинающ/.test(t)) return true;
-  return /(оператор|специалист)[^,;/]*(call|колл|кол-центр|кол центр|контакт)/.test(t);
+  if (/телемаркет/.test(t)) return true;
+  if (/(оператор|специалист)[^,;/]*(call|колл|кол-центр|кол центр|контакт)/.test(t)) return true;
+  if (/продаж|продавец|sales/.test(t)) return true; // МОП, РОП, специалисты по продажам
+  return /(^|[^а-яё])роп([^а-яё]|$)/.test(t);
 }
 
 function json_(obj) {
@@ -101,11 +103,10 @@ function doGet(e) {
     const links = lCol ? sh.getRange(2, lCol, last - 1, 1).getValues() : null;
     const dates = dateCol ? sh.getRange(2, dateCol, last - 1, 1).getValues() : null;
     const retry = e && e.parameter && e.parameter.retry === '1';
-    const all = e && e.parameter && e.parameter.all === '1';
     // Несколько копий HrGang: ?part=1 берёт нечётные строки, ?part=2 - чётные (?parts=N для N копий)
     const parts = Math.max(parseInt(e && e.parameter && e.parameter.parts, 10) || 2, 1);
     const part = parseInt(e && e.parameter && e.parameter.part, 10) || 0;
-    let minor = 0;
+    let priority = 0;
     const rows = [];
     let total = 0;
     for (let i = 0; i < urls.length; i++) {
@@ -116,14 +117,16 @@ function doGet(e) {
       // Пометка «нет кнопки скачивания» могла быть из-за дневного лимита hh - такие строки берём повторно
       const legacy = cur.indexOf('нет кнопки скачивания') >= 0;
       if (cur && !legacy && !(retry && cur.indexOf(STATUS_PREFIX) === 0)) continue;
-      if (!all && titles && isMinor_(titles[i][0])) { minor++; continue; }
       if (part && ((i + 2) % parts) !== (part % parts)) continue;
-      rows.push({ row: i + 2, url: url, title: titles ? String(titles[i][0]).trim() : '', t: dates ? dateMs_(dates[i][0]) : 0 });
+      const title = titles ? String(titles[i][0]).trim() : '';
+      const p = isPriority_(title) ? 0 : 1;
+      if (!p) priority++;
+      rows.push({ row: i + 2, url: url, title: title, t: dates ? dateMs_(dates[i][0]) : 0, p: p });
     }
-    // Сначала самые свежие по дате, при равной дате - по порядку строк
-    if (dates) rows.sort((a, b) => (b.t - a.t) || (a.row - b.row));
-    if (action === 'list') return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length, skippedMinor: minor, order: dates ? 'newest' : '', rows: rows });
-    return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length, skippedMinor: minor });
+    // Сначала ТМ, МОП, РОП, внутри - самые свежие; потом остальные, тоже от свежих
+    rows.sort((a, b) => (a.p - b.p) || (b.t - a.t) || (a.row - b.row));
+    if (action === 'list') return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length, priority: priority, order: dates ? 'newest' : '', rows: rows });
+    return json_({ ok: true, sheet: SHEET_NAME, total: total, pending: rows.length, priority: priority });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });
   }
