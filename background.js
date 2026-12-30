@@ -88,7 +88,32 @@ async function fetchPdf(id) {
   return buf;
 }
 
+async function workerId() {
+  const k = 'hrgang_worker_id';
+  const got = (await chrome.storage.local.get(k))[k];
+  if (got) return got;
+  const id = 'w' + Math.random().toString(36).slice(2, 10);
+  await chrome.storage.local.set({ [k]: id });
+  return id;
+}
+
+function appUrl(base, params) {
+  return base + (base.includes('?') ? '&' : '?') + new URLSearchParams(params).toString();
+}
+
+// Захватить строку в таблице, чтобы вторая копия HrGang её не взяла
+async function claimRow(s, row) {
+  const r = await callWebApp(appUrl(s.webappUrl, { action: 'claim', row, who: await workerId() }));
+  if (!r.ok) throw new Error(r.error || 'не удалось захватить строку');
+  return !r.taken;
+}
+
+async function releaseRow(s, row) {
+  try { await callWebApp(appUrl(s.webappUrl, { action: 'release', row, who: await workerId() })); } catch (e) { /* не страшно */ }
+}
+
 async function processItem(s, item) {
+  if (!(await claimRow(s, item.row))) return 'taken';
   const id = resumeId(item.url);
   if (!id) {
     await callWebApp(s.webappUrl, { row: item.row, status: 'неверная ссылка' });
@@ -135,10 +160,20 @@ async function runLoop() {
         const kind = await processItem(s, item);
         errorsInRow = 0;
         const labels = { ok: 'сохранено', dup: 'дубликат, ссылка проставлена', nocontacts: 'нет контактов', unavailable: 'недоступно', bad: 'неверная ссылка' };
+        if (kind === 'taken') {
+          s.idx++; // строку уже взяла другая копия или она готова - сразу к следующей, без паузы
+          const cur = await getState();
+          if (!cur || cur.startedAt !== s.startedAt) { restart = true; break; }
+          if (!cur.running) { s.running = false; s.stopReason = cur.stopReason || 'пауза'; await saveState(s); break; }
+          if (s.idx >= s.queue.length) { s.running = false; s.finishedAt = Date.now(); log(s, 'готово'); await saveState(s); break; }
+          await saveState(s);
+          continue;
+        }
         log(s, `строка ${item.row}: ${labels[kind] || kind}`);
         s.idx++;
       } catch (e) {
         if (e instanceof LimitError) {
+          await releaseRow(s, item.row); // пусть другая копия возьмёт эту строку
           const cur = await getState();
           if (!cur || cur.startedAt !== s.startedAt) { restart = true; break; }
           s.running = false;

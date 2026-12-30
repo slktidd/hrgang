@@ -85,11 +85,42 @@ function safeName_(s) {
   return String(s || '').replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
+// Захват строки копией HrGang, чтобы две копии не качали одно и то же.
+// GET ?action=claim&row=N&who=ID -> {ok, taken}; ?action=release&row=N&who=ID - отпустить
+function claim_(e) {
+  const row = parseInt(e.parameter.row, 10);
+  const who = String(e.parameter.who || '');
+  if (!(row >= 2) || !who) return json_({ ok: false, error: 'нужны row и who' });
+  const cache = CacheService.getScriptCache();
+  const key = 'claim_' + row;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (e.parameter.action === 'release') {
+      if (cache.get(key) === who) cache.remove(key);
+      return json_({ ok: true });
+    }
+    const sh = sheet_();
+    const lCol = findCol_(headers_(sh), [LINK_HEADER.toLowerCase()]);
+    if (lCol) {
+      const cur = String(sh.getRange(row, lCol).getValue()).trim();
+      if (cur && cur.indexOf('нет кнопки скачивания') < 0) return json_({ ok: true, taken: true, reason: 'done' });
+    }
+    const owner = cache.get(key);
+    if (owner && owner !== who) return json_({ ok: true, taken: true, reason: 'claimed' });
+    cache.put(key, who, 6 * 3600);
+    return json_({ ok: true, taken: false });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // GET ?action=ping  - проверка связи
 // GET ?action=list[&retry=1] - строки без ссылки (retry=1 - ещё и с пометкой ⚠)
 function doGet(e) {
   try {
     const action = (e && e.parameter && e.parameter.action) || 'ping';
+    if (action === 'claim' || action === 'release') return claim_(e);
     const sh = sheet_();
     const hdr = headers_(sh);
     const urlCol = findCol_(hdr, URL_HEADERS) || 1;
