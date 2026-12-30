@@ -102,6 +102,9 @@ function doGet(e) {
     const dates = dateCol ? sh.getRange(2, dateCol, last - 1, 1).getValues() : null;
     const retry = e && e.parameter && e.parameter.retry === '1';
     const all = e && e.parameter && e.parameter.all === '1';
+    // Несколько копий HrGang: ?part=1 берёт нечётные строки, ?part=2 - чётные (?parts=N для N копий)
+    const parts = Math.max(parseInt(e && e.parameter && e.parameter.parts, 10) || 2, 1);
+    const part = parseInt(e && e.parameter && e.parameter.part, 10) || 0;
     let minor = 0;
     const rows = [];
     let total = 0;
@@ -114,6 +117,7 @@ function doGet(e) {
       const legacy = cur.indexOf('нет кнопки скачивания') >= 0;
       if (cur && !legacy && !(retry && cur.indexOf(STATUS_PREFIX) === 0)) continue;
       if (!all && titles && isMinor_(titles[i][0])) { minor++; continue; }
+      if (part && ((i + 2) % parts) !== (part % parts)) continue;
       rows.push({ row: i + 2, url: url, title: titles ? String(titles[i][0]).trim() : '', t: dates ? dateMs_(dates[i][0]) : 0 });
     }
     // Сначала самые свежие по дате, при равной дате - по порядку строк
